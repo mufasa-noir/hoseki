@@ -95,6 +95,7 @@ All paths are relative to the configured workspace root.
 | `read_file`   | Read numbered lines with a range, truncation flag, and total line count. `mode="outline"` returns only declarations with line numbers — cheap way to plan a read. `compact=true` drops the line-number prefix. | automatic |
 | `read_many`   | Read up to 20 files or line ranges in one call. Concatenates results with clear separators. Use this instead of multiple `read_file` calls. | automatic |
 | `grep`        | Regex search (uses `ripgrep` if installed, Python fallback otherwise). `mode="files"` returns paths only; `mode="count"` returns per-file counts; `context=3` returns matching lines with surrounding lines. Respects `.gitignore` and the same skip list as `tree`. | automatic |
+| `smart_grep`  | Literal, case-insensitive search built for models. No regex escaping needed: pass the exact string. Returns the most relevant files first, with grouped, line-numbered snippets and context (`mode="snippets"`), or paths/counts. Prefer it over `grep` when you know the string. | automatic |
 | `find_files`  | Glob for files. Same ignore rules as `grep`.                          | automatic |
 | `write_file`  | Write or append to a file (`mode="w"` overwrites, `mode="a"` appends). Shows a diff first. | **you approve** |
 | `apply_patch` | Apply a unified diff, fails cleanly if it doesn't apply               | **you approve** |
@@ -116,6 +117,10 @@ under `[ignore]` in `config.toml` (`extra_dirs` and `extra_files`). Pass
   to fetch in full.
 - `grep(mode="files")` answers "which files mention X?" without pulling
   content.
+- `smart_grep` answers "where is this exact string used, and what does it
+  look like there?" in one call: it ranks files, groups hits, and includes
+  a little context. It is usually a better first search than `grep` when
+  you already know the string.
 - `read_many` reads several files in one round-trip — the biggest
   round-trip saver when exploring a repo.
 

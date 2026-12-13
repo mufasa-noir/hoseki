@@ -30,6 +30,8 @@ Run through this before trusting Hoseki with a real project.
 - [ ] `read_file` with `start_line`/`end_line` returns numbered lines
 - [ ] `read_file` on a binary file returns "binary file refused"
 - [ ] `grep` returns matches with `file:line:` prefix
+- [ ] `smart_grep` with a literal string returns ranked snippets with line numbers
+- [ ] `smart_grep` does not return `.env` or `node_modules` matches by default
 - [ ] `find_files` with `**/*.py` returns Python files
 
 ## Write tools (Phase 2)

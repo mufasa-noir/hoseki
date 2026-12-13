@@ -7,6 +7,7 @@ from hoseki.tools.find_files import FindFilesArgs, find_files
 from hoseki.tools.grep import GrepArgs, grep
 from hoseki.tools.list_dir import ListDirArgs, list_dir
 from hoseki.tools.read_file import ReadFileArgs, read_file
+from hoseki.tools.smart_grep import SmartGrepArgs, smart_grep
 
 
 # ---------------------------------------------------------------- list_dir
@@ -82,6 +83,177 @@ def test_grep_skips_ignored(ctx):
 def test_grep_bad_regex(ctx):
     with pytest.raises(ToolError):
         grep(GrepArgs(pattern="(", path="."), ctx)
+
+
+# -------------------------------------------------------------- smart_grep
+
+def test_smart_grep_is_registered():
+    from hoseki.tools import TOOLS
+
+    assert "smart_grep" in TOOLS
+
+
+def test_smart_grep_literal_case_insensitive(ctx):
+    r = smart_grep(SmartGrepArgs(query="todo", path="."), ctx)
+    assert r.ok
+    assert "src/app.py" in r.output
+    assert "# TODO: add args" in r.output
+
+
+def test_smart_grep_is_literal_by_default(ctx, workspace):
+    (workspace / "literal.txt").write_text("a.b\naxb\n")
+    r = smart_grep(
+        SmartGrepArgs(query="a.b", path=".", glob="*.txt", context=0), ctx
+    )
+    assert "a.b" in r.output
+    assert "axb" not in r.output
+
+
+def test_smart_grep_case_sensitive(ctx):
+    r = smart_grep(
+        SmartGrepArgs(query="todo", path=".", case_sensitive=True), ctx
+    )
+    assert r.output == "(no matches)"
+
+
+def test_smart_grep_regex_mode(ctx):
+    r = smart_grep(
+        SmartGrepArgs(query=r"def \w+", path="src", regex=True), ctx
+    )
+    assert "def main" in r.output
+    assert "def add" in r.output
+
+
+def test_smart_grep_whole_word(ctx, workspace):
+    (workspace / "words.txt").write_text("foo\nfoo_bar\n")
+    r = smart_grep(
+        SmartGrepArgs(
+            query="foo", path="words.txt", whole_word=True, context=0
+        ),
+        ctx,
+    )
+    assert "1: foo" in r.output
+    assert "foo_bar" not in r.output
+
+
+def test_smart_grep_includes_context(ctx):
+    r = smart_grep(
+        SmartGrepArgs(query="TODO", path="src/app.py", context=1), ctx
+    )
+    assert "4-     print('hello')" in r.output
+    assert "5:     # TODO: add args" in r.output
+
+
+def test_smart_grep_files_mode_returns_paths_only(ctx):
+    r = smart_grep(SmartGrepArgs(query="TODO", path=".", mode="files"), ctx)
+    assert r.output.strip() == "src/app.py"
+
+
+def test_smart_grep_count_mode(ctx):
+    r = smart_grep(SmartGrepArgs(query="TODO", path=".", mode="count"), ctx)
+    assert "src/app.py:1" in r.output
+
+
+def test_smart_grep_ranks_filename_hits_first(ctx, workspace):
+    (workspace / "auth.py").write_text("auth\n")
+    (workspace / "other.py").write_text("auth\n" * 5)
+    r = smart_grep(
+        SmartGrepArgs(query="auth", path=".", glob="*.py", context=0), ctx
+    )
+    assert r.output.index("auth.py") < r.output.index("other.py")
+
+
+def test_smart_grep_ranks_definition_hits_first(ctx, workspace):
+    (workspace / "defs.py").write_text("def widget():\n    pass\n")
+    (workspace / "uses.py").write_text("widget\n" * 10)
+    r = smart_grep(
+        SmartGrepArgs(query="widget", path=".", glob="*.py", context=0), ctx
+    )
+    assert r.output.index("defs.py") < r.output.index("uses.py")
+
+
+def test_smart_grep_skips_ignored_and_secret_paths(ctx, workspace):
+    (workspace / "node_modules" / "lib.js").write_text("needle\n")
+    (workspace / ".env").write_text("SUPER_SECRET=needle\n")
+    r = smart_grep(SmartGrepArgs(query="needle", path="."), ctx)
+    assert r.output == "(no matches)"
+
+
+def test_smart_grep_respect_ignore_false(ctx, workspace):
+    (workspace / "node_modules" / "lib.js").write_text("needle\n")
+    r = smart_grep(
+        SmartGrepArgs(query="needle", path=".", respect_ignore=False), ctx
+    )
+    assert "node_modules/lib.js" in r.output
+
+
+def test_smart_grep_glob_filter(ctx, workspace):
+    (workspace / "notes.md").write_text("needle\n")
+    (workspace / "code.py").write_text("needle\n")
+    r = smart_grep(
+        SmartGrepArgs(query="needle", path=".", glob="*.md"), ctx
+    )
+    assert "notes.md" in r.output
+    assert "code.py" not in r.output
+
+
+def test_smart_grep_truncates_at_max_files(ctx, workspace):
+    for i in range(3):
+        (workspace / f"hit{i}.py").write_text("needle\n")
+    r = smart_grep(
+        SmartGrepArgs(
+            query="needle", path=".", glob="hit*.py", max_files=1
+        ),
+        ctx,
+    )
+    assert r.truncated
+    assert "showing 1 match in 1 file" in r.output
+    assert "hit0.py" in r.output
+    assert "hit1.py" not in r.output
+
+
+def test_smart_grep_truncates_per_file(ctx, workspace):
+    (workspace / "many.py").write_text("needle\n" * 5)
+    r = smart_grep(
+        SmartGrepArgs(
+            query="needle",
+            path="many.py",
+            context=0,
+            max_matches_per_file=2,
+        ),
+        ctx,
+    )
+    assert r.truncated
+    assert "showing first 2" in r.output
+
+
+def test_smart_grep_python_fallback(ctx, monkeypatch):
+    import importlib
+
+    sg = importlib.import_module("hoseki.tools.smart_grep")
+    monkeypatch.setattr(sg.shutil, "which", lambda _name: None)
+    r = smart_grep(SmartGrepArgs(query="TODO", path="."), ctx)
+    assert "src/app.py" in r.output
+
+
+def test_smart_grep_missing_path(ctx):
+    with pytest.raises(ToolError):
+        smart_grep(SmartGrepArgs(query="x", path="nope"), ctx)
+
+
+def test_smart_grep_bad_regex(ctx):
+    with pytest.raises(ToolError):
+        smart_grep(SmartGrepArgs(query="(", regex=True), ctx)
+
+
+def test_smart_grep_rejects_blank_query(ctx):
+    with pytest.raises(ToolError):
+        smart_grep(SmartGrepArgs(query="   "), ctx)
+
+
+def test_smart_grep_rejects_multiline_query(ctx):
+    with pytest.raises(ToolError):
+        smart_grep(SmartGrepArgs(query="a\nb"), ctx)
 
 
 # -------------------------------------------------------------- find_files

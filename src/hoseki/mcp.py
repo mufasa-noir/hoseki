@@ -120,6 +120,7 @@ def serve_stdio(config: Config) -> int:
         approval=gate,
         commands=config.commands,
         sandbox=config.sandbox,
+        ignore=config.ignore,
     )
 
     stdin = sys.stdin

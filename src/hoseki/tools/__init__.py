@@ -4,6 +4,7 @@ from __future__ import annotations
 from hoseki.tools.base import Tool, ToolResult
 from hoseki.tools.find_files import FindFilesArgs, find_files
 from hoseki.tools.grep import GrepArgs, grep
+from hoseki.tools.smart_grep import SmartGrepArgs, smart_grep
 from hoseki.tools.list_dir import ListDirArgs, list_dir
 from hoseki.tools.read_file import ReadFileArgs, read_file
 from hoseki.tools.read_many import ReadManyArgs, read_many
@@ -66,6 +67,19 @@ _register(Tool(
                 "and denied secret paths.",
     args_model=GrepArgs,
     handler=grep,
+))
+
+_register(Tool(
+    name="smart_grep",
+    description="Model-friendly search for a specific string. Literal and "
+                "case-insensitive by default, so no regex escaping is needed. "
+                "Returns the most relevant files with grouped, line-numbered "
+                "snippets and context (mode='snippets'), or just paths "
+                "(mode='files') or per-file counts (mode='count'). Prefer "
+                "this over grep when you know the exact string. Set "
+                "regex=true only when you need a pattern.",
+    args_model=SmartGrepArgs,
+    handler=smart_grep,
 ))
 
 _register(Tool(

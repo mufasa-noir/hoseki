@@ -41,6 +41,7 @@ def test_status_with_token(config):
     assert body["ok"] is True
     assert "list_dir" in body["tools"]
     assert "tree" in body["tools"]
+    assert "smart_grep" in body["tools"]
     assert "write_file" in body["tools"]
 
 
@@ -55,6 +56,23 @@ def test_call_list_dir(config):
     body = r.json()
     assert body["ok"] is True
     assert "src" in body["output"]
+
+
+def test_call_smart_grep(config):
+    client, token = _client(config)
+    r = client.post(
+        "/v1/call",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "id": "c2",
+            "name": "smart_grep",
+            "args": {"query": "todo", "path": "."},
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is True
+    assert "src/app.py" in body["output"]
 
 
 def test_call_unknown_tool(config):
