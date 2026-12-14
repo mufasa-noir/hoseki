@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [Hoseki:v0.4.0]
 
 ### Added — `smart_grep`
 
