@@ -75,9 +75,15 @@ _register(Tool(
                 "case-insensitive by default, so no regex escaping is needed. "
                 "Returns the most relevant files with grouped, line-numbered "
                 "snippets and context (mode='snippets'), or just paths "
-                "(mode='files') or per-file counts (mode='count'). Prefer "
-                "this over grep when you know the exact string. Set "
-                "regex=true only when you need a pattern.",
+                "(mode='files'), per-file counts (mode='count'), or structured "
+                "matches (mode='json'). Pass an array of terms for AND. "
+                "sort='count' ranks by match density; exclude skips globs; "
+                "identical files collapse into one entry; clipping is reported "
+                "in a footer; broad queries get a warning; max_output_tokens "
+                "caps output size; within restricts to a line range; "
+                "newer_than filters by mtime; word requires whole tokens; "
+                "recursive=false stays top-level. Prefer this over grep when "
+                "you know the exact string. Set regex=true only for a pattern.",
     args_model=SmartGrepArgs,
     handler=smart_grep,
 ))

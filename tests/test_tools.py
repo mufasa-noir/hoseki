@@ -199,7 +199,9 @@ def test_smart_grep_glob_filter(ctx, workspace):
 
 def test_smart_grep_truncates_at_max_files(ctx, workspace):
     for i in range(3):
-        (workspace / f"hit{i}.py").write_text("needle\n")
+        # Distinct contents: byte-identical files now collapse into one
+        # entry, which would defeat the point of this truncation test.
+        (workspace / f"hit{i}.py").write_text(f"needle {i}\n")
     r = smart_grep(
         SmartGrepArgs(
             query="needle", path=".", glob="hit*.py", max_files=1

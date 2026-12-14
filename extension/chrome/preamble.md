@@ -38,12 +38,16 @@ You may emit several blocks in one message. After the last block, stop.
   answer "which files mention X?" `mode="content"` with `context=3` returns
   each match with 3 lines of surrounding context — usually enough to
   understand a match without reading the whole file.
-- `smart_grep(query, path=".", glob=None, mode="snippets", context=1, max_files=20)`
+- `smart_grep(query, path=".", glob=None, mode="snippets", context=1, max_files=20, sort="relevance", exclude=[], max_output_tokens=None)`
   — **prefer this over `grep` when you know the exact string.** It is
   literal and case-insensitive by default (no regex escaping), ranks the
   most relevant files first, and groups line-numbered snippets with context.
-  `mode="files"` returns just paths; `mode="count"` returns per-file counts.
-  Set `regex=true` only when you need a pattern.
+  `mode="files"` returns just paths; `mode="count"` returns per-file counts;
+  `mode="json"` returns structured matches. Pass `query` as an array to
+  require all terms (AND). `sort="count"` puts the densest files first;
+  `exclude` skips globs; identical files collapse into one entry and a
+  footer reports anything clipped. Set `regex=true` only when you need a
+  pattern. Use `within`/`newer_than`/`recursive=false` to narrow a search.
 - `find_files(glob, path=".", max_results=500)` — filename glob search.
   Same ignore defaults as `grep`.
 - `write_file(path, content, mode="w")` — **requires my approval**. Shows a
