@@ -1,6 +1,7 @@
 const DEFAULTS = {
   daemonUrl: "http://127.0.0.1:8787",
   token: "",
+  enabled: true,
   autoSend: false,
   autoSendAcknowledged: false,
   maxMessageChars: 3500
@@ -79,10 +80,15 @@ async function renderSite() {
   const supported = SUPPORTED_HOSTS.some(
     (h) => host === h || host.endsWith("." + h)
   );
-  label.textContent = supported
-    ? `Adapter ready on ${host}`
-    : `No adapter for ${host || "this page"}`;
-  el.className = "site " + (supported ? "ok" : "");
+  const paused = !$("enabled").checked;
+  if (supported) {
+    label.textContent = paused
+      ? `Adapter paused on ${host}`
+      : `Adapter ready on ${host}`;
+  } else {
+    label.textContent = `No adapter for ${host || "this page"}`;
+  }
+  el.className = "site " + (supported && !paused ? "ok" : "");
 }
 
 /* ---------- settings ---------- */
@@ -91,18 +97,34 @@ function syncAckBlock() {
   $("ackBlock").hidden = !$("autoSend").checked;
 }
 
+function syncEnabledText() {
+  $("enabledHint").textContent = $("enabled").checked
+    ? "On — watching chat replies for tool blocks."
+    : "Off — tool calls in replies are ignored.";
+}
+
 async function load() {
   const s = { ...DEFAULTS, ...(await send({ type: "hoseki:getSettings" })) };
   $("daemonUrl").value = s.daemonUrl;
   $("token").value = s.token;
+  $("enabled").checked = s.enabled !== false;
   $("autoSend").checked = s.autoSend;
   $("ack").checked = s.autoSendAcknowledged;
   $("maxMessageChars").value = s.maxMessageChars;
   $("version").textContent = "v" + chrome.runtime.getManifest().version;
+  syncEnabledText();
   syncAckBlock();
   renderSite();
   refreshLink();
 }
+
+$("enabled").addEventListener("change", async () => {
+  const enabled = $("enabled").checked;
+  syncEnabledText();
+  renderSite();
+  await send({ type: "hoseki:setSettings", patch: { enabled } });
+  setState(enabled ? "Tool listening enabled." : "Tool listening disabled.");
+});
 
 $("autoSend").addEventListener("change", syncAckBlock);
 
@@ -120,6 +142,7 @@ $("save").addEventListener("click", async () => {
   const patch = {
     daemonUrl: $("daemonUrl").value.trim(),
     token: $("token").value.trim(),
+    enabled: $("enabled").checked,
     autoSend: $("autoSend").checked,
     autoSendAcknowledged: $("ack").checked,
     maxMessageChars: parseInt($("maxMessageChars").value, 10) || 3500

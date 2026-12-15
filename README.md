@@ -275,8 +275,10 @@ A few rules keep this reliable:
 
 - The model may emit several blocks in one message, then **must stop** and wait for results.
 - Errors return `{"id": "...", "ok": false, "error": "..."}` so the model can retry.
-- The parser tolerates common sloppiness (extra whitespace, trailing commas, a missing `id`), but anything that fails strict schema validation is **never executed**.
+- The parser tolerates common sloppiness (extra whitespace, trailing commas, a missing `id`, and literal newlines inside a string), but anything that fails strict schema validation is **never executed**.
+- For large writes, a small JSON header may be followed by a line containing `---HOSEKI-RAW---` and then the raw file content or diff. The extension maps that payload to `content` (`write_file`) or `unified_diff` (`apply_patch`), so the file text never has to be JSON-escaped.
 - The extension only parses the **latest** assistant message, ignores echoed or quoted text, and dedupes by `(message id, call id)` so nothing runs twice.
+- On CodeMirror sites such as GLM, a small `MAIN`-world bridge reads the editor's full document, so a long `tool` block parses even though the page only mounts the lines near the viewport.
 - Long results are split across messages with `part 1/3` markers to stay under chat length caps.
 
 ## 🌐 Supported Models & Site Adapters
@@ -302,7 +304,7 @@ Hoseki works with any web chat UI that has a text input and renders fenced code 
 
 Chat UIs change their DOM without notice, so expect to maintain these. If one breaks, grab the relevant HTML from your browser's dev tools and update the selectors.
 
-By default the flow is **semi-automatic**: results are inserted into the input box and **you** press send. An optional auto-send toggle exists, off by default.
+By default the flow is **semi-automatic**: results are inserted into the input box and **you** press send. An optional auto-send toggle exists, off by default. A master **Listen for tool calls** switch in the popup pauses the extension instantly — no chat-tab reload needed.
 
 ### Finding and Configuring Selectors
 

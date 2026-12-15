@@ -138,8 +138,8 @@ Things to watch for:
 
 - **Pick the outer box.** If the selector matches only the code, Hoseki can't read the language, because the label lives outside the match. The language text must be a single word (letters, digits, `_`, `+`, `-`; up to 20 characters).
 - **Keep thinking panels out.** Reasoning models often draft `tool` blocks inside a "Thinking" section, and you don't want those to fire. If the panel has its own container class, exclude it, as the GLM adapter does: `".language-tool:not(.thinking-chain-container *)"`.
-- **Code editors read line by line.** `textContent` joins lines without newlines. That's fine for JSON, since a raw newline can't appear inside a JSON string, so pretty-printed blocks still parse.
-- **Long blocks may be cut off.** Some sites (GLM's CodeMirror) only render the lines near the visible area, so a very long block may be incomplete in the page, the JSON fails to parse, and nothing happens. Keep tool calls small (use `apply_patch` rather than a large `write_file`).
+- **Code editors read line by line.** `textContent` joins lines without newlines. That's fine for JSON, since a raw newline can't appear inside a JSON string, so pretty-printed blocks still parse. Raw `---HOSEKI-RAW---` payloads do need real newlines, so they rely on the CodeMirror bridge; if the bridge is missing, Hoseki refuses a raw payload read from that editor rather than risk writing flattened or truncated content.
+- **Long blocks on CodeMirror sites.** GLM renders code blocks in CodeMirror, which only mounts the lines near the visible area. Hoseki ships a `MAIN`-world bridge (`page-bridge.js`) that reads the editor's full document, so long `tool` blocks still parse even though only part of them is in the DOM. If the console warns that the bridge is missing, reload the extension and the chat tab; the fallback (`textContent`) can still truncate very long blocks. Keep genuinely huge writes chunked to stay under the model's output limit (use `apply_patch` rather than a large `write_file`).
 
 `hosekiDiagnose()` (step 7) lists the code blocks it found in the newest reply with their language, and whatever tool calls parsed from them.
 

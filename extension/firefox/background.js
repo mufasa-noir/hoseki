@@ -10,6 +10,7 @@
 const DEFAULT_SETTINGS = {
   daemonUrl: "http://127.0.0.1:8787",
   token: "",
+  enabled: true,
   autoSend: false,
   autoSendAcknowledged: false,
   maxMessageChars: 3500
@@ -91,6 +92,23 @@ async function status() {
     return { ok: false, error: String(e) };
   }
 }
+
+// Show an "OFF" badge while the master listener switch is off, so the state
+// is visible from the toolbar even when the popup is closed.
+async function syncActionBadge() {
+  const { enabled } = await getSettings();
+  try {
+    await chrome.action.setBadgeText({ text: enabled === false ? "OFF" : "" });
+    await chrome.action.setBadgeBackgroundColor({ color: "#e5331f" });
+  } catch (_) { /* action API unavailable */ }
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.enabled) syncActionBadge();
+});
+chrome.runtime.onStartup.addListener(syncActionBadge);
+chrome.runtime.onInstalled.addListener(syncActionBadge);
+syncActionBadge();
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {

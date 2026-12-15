@@ -52,9 +52,10 @@ You may emit several blocks in one message. After the last block, stop.
   Same ignore defaults as `grep`.
 - `write_file(path, content, mode="w")` — **requires my approval**. Shows a
   unified diff. `mode="w"` (default) overwrites or creates; `mode="a"`
-  appends. See "Writing large files" below.
+  appends. For large content, use the raw payload form below.
 - `apply_patch(path, unified_diff)` — **requires my approval**. Prefer small
-  patches over full rewrites.
+  patches over full rewrites. For a large diff, use the raw payload form
+  below.
 - `run_cmd(cmd, cwd=".", timeout=60)` — **requires my approval**. Commands
   are allow-listed by prefix. Chained shell operators (`;`, `&&`, `|`, `>`,
   `<`) are rejected.
@@ -62,14 +63,17 @@ You may emit several blocks in one message. After the last block, stop.
 ## Writing large files
 
 Your reply has a length limit. If you try to emit a 100 KB file in one
-`write_file` call, you will be cut off mid-string, the JSON will be
-malformed, and the write will fail. Follow these rules:
+`write_file` call, you will be cut off mid-string and the write will fail.
+Follow these rules:
 
 - **Under ~20 KB** — one `write_file` call is fine.
-- **Over ~20 KB** — split the file into sections. Use `write_file` (mode
-  `"w"`) for the first section to create the file, then `write_file` with
-  `mode="a"` for each subsequent section. Keep each call under ~15 KB.
-  Announce the plan first: "I'll write this in 4 parts, one call each."
+- **Over ~20 KB** — use the raw payload form below. It removes JSON string
+  escaping, which is what usually breaks large writes.
+- **Over the reply limit** (roughly 20–30 KB per call) — split the file into
+  sections. Use `write_file` (mode `"w"`) for the first section to create the
+  file, then `write_file` with `mode="a"` for each subsequent section. Keep
+  each call under ~15 KB. Announce the plan first: "I'll write this in 4
+  parts, one call each."
 - **Editing an existing file** — use `apply_patch`, not `write_file`.
   Patches are typically 5–20% the size of the file, so they sidestep the
   output limit entirely. This is the preferred way to modify code.
@@ -78,6 +82,29 @@ malformed, and the write will fail. Follow these rules:
   leave it or ran out of room. If you are running low on output budget,
   stop at a clean boundary (end of a function, end of a class) and
   continue in the next turn with `mode="a"` or a follow-up `apply_patch`.
+
+### Raw payloads — use this for large content
+
+Put a small JSON header first, then a line containing exactly
+`---HOSEKI-RAW---`, then the raw text. Newlines, quotes, and backslashes
+stay exactly as written; there is no JSON string escaping to get wrong.
+Hoseki fills `content` for `write_file` and `unified_diff` for
+`apply_patch` from the payload.
+
+````tool
+{"id": "w1", "name": "write_file", "args": {"path": "src/big.py", "mode": "w"}}
+---HOSEKI-RAW---
+def main():
+    print("hello")
+````
+
+- The marker must be on its own line. Everything after it is the payload.
+- Do not also put `content` or `unified_diff` in the header; the payload
+  replaces it.
+- If the payload itself contains a line of three backticks, wrap the whole
+  block in four backticks like the example above.
+- Raw payloads remove JSON-escaping failures, but the chat's output limit
+  still applies. Under ~20 KB per call; chunk larger writes as above.
 
 ## Rules
 

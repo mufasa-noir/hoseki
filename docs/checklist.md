@@ -60,6 +60,10 @@ Run through this before trusting Hoseki with a real project.
 - [ ] `tool_result` block is inserted into the chat input
 - [ ] Pressing send delivers the result to the model
 - [ ] Reload the extension — no stale tool calls run
+- [ ] On GLM, a `tool` block longer than the visible editor parses fully (run `hosekiDiagnose()`; the bridge is `true` and the block's `chars` matches the full JSON)
+- [ ] A large `write_file` using the `---HOSEKI-RAW---` header + raw payload writes the exact bytes, including quotes, backslashes, and trailing newline
+- [ ] A cut-off/malformed `tool` block shows the overlay warning instead of failing silently
+- [ ] Turning **Listen for tool calls** off makes the next `tool` reply a no-op; turning it back on resumes without a tab reload
 - [ ] Turning on auto-send without the acknowledgement is refused
 
 ## Audit log

@@ -66,9 +66,17 @@ file content.
   safe), stores the token, exposes a small message API to the content script.
 - `content.js` — per-site adapters (selectors configured, not hardcoded),
   DOM-mutation debounce, completion detector, tool-block scanner,
-  `tool_result` insertion into `<textarea>` and `contenteditable`.
-- `popup.html/.js` — daemon status, workspace root, "copy preamble",
-  auto-send toggle with an explicit acknowledgement.
+  `tool_result` insertion into `<textarea>` and `contenteditable`. Accepts a
+  raw `---HOSEKI-RAW---` payload for large `write_file`/`apply_patch`
+  content, and reports unparseable/truncated `tool` blocks in the overlay
+  instead of failing silently.
+- `page-bridge.js` — tiny `world: "MAIN"` content script. CodeMirror keeps
+  the real document on a JS property that isolated content scripts cannot
+  read, so the bridge copies each editor's full text onto a DOM attribute
+  before extraction. Required for long blocks on GLM.
+- `popup.html/.js` — daemon status, master "listen for tool calls"
+  toggle, workspace root, "copy preamble", auto-send toggle with an
+  explicit acknowledgement.
 
 ## The MCP adapter
 

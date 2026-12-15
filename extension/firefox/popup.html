@@ -25,6 +25,16 @@
   </div>
 
   <section class="panel">
+    <label class="switch-row" for="enabled">
+      <span class="switch-text">
+        <strong>Listen for tool calls</strong>
+        <small id="enabledHint" aria-live="polite">On — watching chat replies for tool blocks.</small>
+      </span>
+      <input id="enabled" class="switch" type="checkbox" role="switch" aria-describedby="enabledHint" />
+    </label>
+  </section>
+
+  <section class="panel">
     <div class="field first">
       <label for="daemonUrl">Daemon URL</label>
       <input id="daemonUrl" type="text" placeholder="http://127.0.0.1:8787" spellcheck="false" />

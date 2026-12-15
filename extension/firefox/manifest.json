@@ -43,6 +43,22 @@
       "js": ["content.js"],
       "css": ["overlay.css"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://chat.z.ai/*",
+        "https://*.z.ai/*",
+        "https://kimi.com/*",
+        "https://*.kimi.com/*",
+        "https://kimi.ai/*",
+        "https://*.kimi.ai/*",
+        "https://www.kimi.com/*",
+        "https://chat.deepseek.com/*",
+        "https://*.deepseek.com/*"
+      ],
+      "js": ["page-bridge.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
     }
   ],
   "browser_specific_settings": {

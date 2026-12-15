@@ -109,21 +109,90 @@
   let debounceTimer = null;
   let lastProcessedMessageId = null;
 
+  // Master switch, mirrored from chrome.storage. Turning it off pauses all
+  // page watching until it is turned back on in the popup — no tab reload.
+  let enabled = true;
+  let intervalId = null;
+
+  // ------------------------------------------------------- editor extraction
+  //
+  // CodeMirror only mounts the lines near the viewport, so `.textContent` is
+  // incomplete for long blocks (GLM). page-bridge.js runs in the page's main
+  // world, where it can read the editor's real document, and copies it onto
+  // an attribute we can read synchronously.
+  const FULL_TEXT_ATTR = "data-hoseki-full-text";
+  const BRIDGE_ATTR = "data-hoseki-bridge";
+  const TARGET_ATTR = "data-hoseki-cm-target";
+  const RAW_MARKER = "---HOSEKI-RAW---";
+  let parseFailures = [];
+
+  // Tag only the editor bodies we are about to read, then ask page-bridge.js
+  // to copy their full documents onto the DOM.
+  function markEditorBodies(bodies) {
+    let marked = 0;
+    for (const body of bodies) {
+      if (body && body.classList && body.classList.contains("cm-content")) {
+        body.setAttribute(TARGET_ATTR, "1");
+        marked += 1;
+      }
+    }
+    return marked;
+  }
+
+  function requestFullEditorText() {
+    try {
+      document.dispatchEvent(new Event("hoseki:cm-extract"));
+    } catch (_) { /* bridge not installed; fall back to textContent */ }
+  }
+
+  function readBlockBody(el) {
+    if (!el) return "";
+    if (el.classList && el.classList.contains("cm-content")) {
+      const full = el.getAttribute(FULL_TEXT_ATTR);
+      if (full !== null) {
+        el.removeAttribute(FULL_TEXT_ATTR);
+        return full;
+      }
+    }
+    return el.textContent || "";
+  }
+
+  function recordParseFailure(raw, reason = "json") {
+    const preview = raw.trim().slice(0, 200);
+    const duplicate = parseFailures.some(
+      (f) => f.length === raw.length && f.preview === preview && f.reason === reason
+    );
+    if (!duplicate) parseFailures.push({ length: raw.length, preview, reason });
+  }
+
   // ---------------------------------------------------------------- parsing
 
   function extractToolBlocks(msgEl) {
+    parseFailures = [];
     if (ADAPTER.toolBlockSelector) {
       const blocks = [];
-      const codeBlocks = msgEl.querySelectorAll(ADAPTER.toolBlockSelector);
-      codeBlocks.forEach((block, i) => {
-        const lang = readCodeBlockLanguage(block);
-        if (lang !== "tool") return;
-        const preEl = block.querySelector(
-          ADAPTER.toolBlockBodySelector || "pre"
-        );
-        if (!preEl) return;
-        const parsed = tryParseSloppy(preEl.textContent.trim(), i);
+      const bodies = [];
+      msgEl.querySelectorAll(ADAPTER.toolBlockSelector).forEach((block) => {
+        if (readCodeBlockLanguage(block) !== "tool") return;
+        const body = block.querySelector(ADAPTER.toolBlockBodySelector || "pre");
+        if (body) bodies.push(body);
+      });
+
+      if (markEditorBodies(bodies)) requestFullEditorText();
+
+      bodies.forEach((body, i) => {
+        const editorBody = body.classList && body.classList.contains("cm-content");
+        const fullTextReady = !editorBody || body.hasAttribute(FULL_TEXT_ATTR);
+        const raw = readBlockBody(body);
+        if (editorBody) body.removeAttribute(TARGET_ATTR);
+        // Raw payloads cannot survive a flattened/truncated editor dump.
+        if (!fullTextReady && raw.includes(RAW_MARKER)) {
+          recordParseFailure(raw, "editor");
+          return;
+        }
+        const parsed = parseToolBlock(raw, i);
         if (parsed) blocks.push(parsed);
+        else recordParseFailure(raw);
       });
       if (blocks.length) return blocks;
     }
@@ -133,16 +202,30 @@
 
   function extractToolBlocksFromText(text) {
     const out = [];
-    const re = /```tool\s*\n([\s\S]*?)(?:```|$)/g;
+    // Accept three or more backticks so a raw payload that itself contains
+    // ``` can be wrapped in ````tool. The closing fence must be at least as
+    // long as the opening one, or the payload's own backticks would end it.
+    const openRe = /(`{3,})tool[^\n]*\r?\n/g;
     let m;
     let i = 0;
-    while ((m = re.exec(text)) !== null) {
-      const raw = m[1].trim();
-      if (!raw) continue;
-      const parsed = tryParseSloppy(raw, i);
+    while ((m = openRe.exec(text)) !== null) {
+      const bodyStart = openRe.lastIndex;
+      const closeRe = new RegExp("\\r?\\n`{" + m[1].length + ",}", "g");
+      closeRe.lastIndex = bodyStart;
+      const close = closeRe.exec(text);
+      // close.index points at the newline that starts the closing fence; that
+      // newline belongs to the source text, so put it back (files usually end
+      // with one).
+      const raw = text.slice(bodyStart, close ? close.index : text.length) +
+        (close ? "\n" : "");
+      openRe.lastIndex = close ? closeRe.lastIndex : text.length;
+      if (!raw.trim()) continue;
+      const parsed = parseToolBlock(raw, i);
       if (parsed) {
         out.push(parsed);
         i += 1;
+      } else {
+        recordParseFailure(raw);
       }
     }
     return out;
@@ -171,16 +254,85 @@
       }
     }
     const text = el.innerText || el.textContent || "";
-    return /```tool\b/.test(text);
+    return /`{3,}tool\b/.test(text);
   }
 
+  // Remove trailing commas outside string literals. The previous regex could
+  // edit text inside a content string (e.g. `"x = {1,}"`), so scan instead.
   function stripTrailingCommas(s) {
-    return s.replace(/,(\s*[}\]])/g, "$1");
+    let out = "";
+    let inString = false;
+    let escaped = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (inString) {
+        out += ch;
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+        out += ch;
+        continue;
+      }
+      if (ch === ",") {
+        let j = i + 1;
+        while (j < s.length && /\s/.test(s[j])) j++;
+        if (s[j] === "}" || s[j] === "]") continue; // drop the comma
+      }
+      out += ch;
+    }
+    return out;
+  }
+
+  // Models sometimes put literal newlines or tabs inside a JSON string. That
+  // is invalid JSON but unambiguous, so escape control characters while
+  // inside a string and retry. This is a no-op on valid JSON.
+  function escapeControlCharsInStrings(s) {
+    let out = "";
+    let inString = false;
+    let escaped = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (!inString) {
+        if (ch === '"') inString = true;
+        out += ch;
+        continue;
+      }
+      if (escaped) {
+        out += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\") {
+        out += ch;
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        out += ch;
+        inString = false;
+        continue;
+      }
+      const code = ch.charCodeAt(0);
+      out += code < 0x20
+        ? "\\u" + code.toString(16).padStart(4, "0")
+        : ch;
+    }
+    return out;
   }
 
   function tryParseSloppy(raw, index) {
     let obj = null;
-    const attempts = [raw, stripTrailingCommas(raw)];
+    const escapedRaw = escapeControlCharsInStrings(raw);
+    const attempts = [
+      raw,
+      stripTrailingCommas(raw),
+      escapedRaw,
+      stripTrailingCommas(escapedRaw)
+    ];
     for (const attempt of attempts) {
       try {
         obj = JSON.parse(attempt);
@@ -195,6 +347,36 @@
     let id = obj.id;
     if (typeof id !== "string" || !id) id = `auto-${index}`;
     return { id, name, args };
+  }
+
+  // Raw payload form, for large writes that are painful to embed in JSON:
+  //
+  //   {"id":"c1","name":"write_file","args":{"path":"big.py"}}
+  //   ---HOSEKI-RAW---
+  //   <raw file content, no JSON escaping>
+  //
+  // The small JSON header parses normally; the payload is assigned to
+  // `content` for write_file or `unified_diff` for apply_patch. The original
+  // single-JSON-object form keeps working.
+  function parseToolBlock(raw, index) {
+    const at = raw.indexOf(RAW_MARKER);
+    if (at === -1) return tryParseSloppy(raw, index);
+
+    const header = raw.slice(0, at).trim();
+    const payload = raw.slice(at + RAW_MARKER.length).replace(/^\r?\n/, "");
+    const parsed = tryParseSloppy(header, index);
+    // A normal JSON block may legitimately contain the marker inside its
+    // content string; if the prefix is not valid JSON, parse the whole thing.
+    if (!parsed) return tryParseSloppy(raw, index);
+
+    if (parsed.name === "write_file") {
+      parsed.args = { ...parsed.args, content: payload };
+    } else if (parsed.name === "apply_patch") {
+      parsed.args = { ...parsed.args, unified_diff: payload };
+    } else {
+      return null;
+    }
+    return parsed;
   }
 
   function messageIdOf(el) {
@@ -374,10 +556,30 @@
   }
 
   async function handleCompletedMessage(msgEl) {
+    if (!enabled) return;
     dbg("handleCompletedMessage: entered");
     const blocks = extractToolBlocks(msgEl);
+    const failures = parseFailures.slice();
     dbg("handleCompletedMessage: extracted", blocks);
-    if (!blocks.length) return;
+    if (!blocks.length) {
+      if (failures.length) {
+        console.warn("[Hoseki] unparseable tool block(s):", failures);
+        const editorOnly = failures.every((f) => f.reason === "editor");
+        showOverlay(editorOnly
+          ? `Found ${failures.length} large tool block(s), but the CodeMirror ` +
+            `bridge could not read the full editor content.\n\n` +
+            `Reload the extension, then reload this tab, and ask the model ` +
+            `to resend.`
+          : `Found ${failures.length} tool block(s) but could not parse ` +
+            `the JSON. The reply was probably cut off mid-block.\n\n` +
+            `Ask the model to resend it in smaller chunks, to use the ` +
+            `---HOSEKI-RAW--- form for large content, or to use ` +
+            `apply_patch instead of a full rewrite.`
+        );
+        setOverlayHint("no tool calls were run");
+      }
+      return;
+    }
 
     const msgId = messageIdOf(msgEl);
 
@@ -405,6 +607,16 @@
         ? `✓ ${r.id}: ${String(r.output || "").slice(0, 120)}`
         : `✗ ${r.id}: ${r.error}`
     );
+    if (failures.length) {
+      const editorOnly = failures.every((f) => f.reason === "editor");
+      summaryLines.push(
+        editorOnly
+          ? `⚠ ${failures.length} large tool block(s) could not be read ` +
+            `(reload the extension and this tab).`
+          : `⚠ ${failures.length} other tool block(s) could not be parsed ` +
+            `(likely truncated).`
+      );
+    }
     showOverlay(summaryLines.join("\n"));
     setOverlayHint(
       settings?.autoSend && settings?.autoSendAcknowledged
@@ -428,6 +640,7 @@
   // --------------------------------------------------------------- observers
 
   function onMutations() {
+    if (!enabled) return;
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
@@ -436,6 +649,7 @@
   }
 
   function checkForCompletedAssistantMessage() {
+    if (!enabled) return;
     const el = latestAssistantMessage();
     if (!el) { dbg("check: no assistant message found"); return; }
     if (isStreaming()) { dbg("check: streaming, skip"); return; }
@@ -457,12 +671,57 @@
   }
 
   const mo = new MutationObserver(onMutations);
-  mo.observe(document.body, {
-    childList: true,
-    subtree: true,
-    characterData: true
+
+  function startWatching() {
+    if (intervalId !== null) return;
+    mo.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true
+    });
+    intervalId = setInterval(checkForCompletedAssistantMessage, 2000);
+    dbg("watching for tool calls");
+  }
+
+  function stopWatching() {
+    mo.disconnect();
+    if (intervalId !== null) {
+      clearInterval(intervalId);
+      intervalId = null;
+    }
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    dbg("stopped watching for tool calls");
+  }
+
+  function setEnabled(next) {
+    const on = next !== false;
+    if (on === enabled) return;
+    enabled = on;
+    if (enabled) {
+      startWatching();
+      checkForCompletedAssistantMessage();
+    } else {
+      stopWatching();
+    }
+  }
+
+  startWatching();
+
+  // React live when the popup flips the master switch.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes.enabled) {
+      setEnabled(changes.enabled.newValue);
+    }
   });
-  setInterval(checkForCompletedAssistantMessage, 2000);
+
+  // The page may load while the switch is already off; mirror the setting.
+  chrome.runtime.sendMessage({ type: "hoseki:getSettings" }, (s) => {
+    void chrome.runtime.lastError;
+    if (s) setEnabled(s.enabled);
+  });
 
   // -------------------------------------------------------------- diagnostic
 
@@ -498,15 +757,24 @@
     }
 
     const latest = latestAssistantMessage();
+    report.editorBridge = document.documentElement.hasAttribute(BRIDGE_ATTR);
     if (latest && ADAPTER.toolBlockSelector) {
       const blocks = latest.querySelectorAll(ADAPTER.toolBlockSelector);
-      report.codeBlocks = Array.from(blocks).map((b) => ({
-        lang: readCodeBlockLanguage(b),
-        preview: (b.querySelector(ADAPTER.toolBlockBodySelector || "pre")
-          ?.textContent || "").slice(0, 120)
-      }));
+      const bodies = Array.from(blocks).map((b) =>
+        b.querySelector(ADAPTER.toolBlockBodySelector || "pre")
+      );
+      if (markEditorBodies(bodies.filter(Boolean))) requestFullEditorText();
+      report.codeBlocks = Array.from(blocks).map((b, i) => {
+        const text = readBlockBody(bodies[i]);
+        return {
+          lang: readCodeBlockLanguage(b),
+          chars: text.length,
+          preview: text.slice(0, 120)
+        };
+      });
     }
     report.toolBlocksInLatest = latest ? extractToolBlocks(latest) : [];
+    report.parseFailures = parseFailures;
 
     console.log("%c[Hoseki] diagnostic", "font-weight:bold");
     console.table(Object.fromEntries(
@@ -524,4 +792,12 @@
     "(verified:", ADAPTER.verified + ")",
     "— run window.__hosekiDebug = true for verbose logs"
   );
+
+  if (ADAPTER.toolBlockBodySelector === ".cm-content" &&
+      !document.documentElement.hasAttribute(BRIDGE_ATTR)) {
+    console.warn(
+      "[Hoseki] CodeMirror full-text bridge is missing; long tool blocks " +
+      "may be truncated. Reload the extension, then reload this tab."
+    );
+  }
 })();
